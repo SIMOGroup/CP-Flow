@@ -1,0 +1,48 @@
+name: climatediffuse
+
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.10
+
+  # Core scientific stack
+  - numpy=1.26.4
+  - pandas
+  - scipy
+  - matplotlib
+  - xarray
+  - dask
+  - netcdf4
+  - h5netcdf
+  - pyarrow
+  - zarr
+  - cdsapi
+
+  # ML / stats
+  - scikit-learn
+  - statsmodels
+
+  # Deep learning (GPU)
+  - pytorch=2.2
+  - torchvision
+  - torchaudio
+  - pytorch-cuda=12.1
+
+  # Visualization & tools
+  - cartopy
+  - tqdm
+  - tensorboard
+
+  # Jupyter support
+  - jupyterlab
+  - ipykernel
+
+  # Pip fallback
+  - pip
+  - pip:
+      - matplotlib-inline
+      - torchdiffeq
