@@ -11,6 +11,8 @@ Three key design choices distinguish CP-Flow:
 
 Five surface variables are downscaled jointly: 2 m temperature (t2m), 10 m zonal wind (u10), 10 m meridional wind (v10), 2 m dewpoint temperature (d2m), and total precipitation (tp). Models are trained on 2016–2023, validated on 2024, and evaluated on the full 2025 test year.
 
+![CP-Flow framework](figures/framework.png)
+
 ---
 
 ## Requirements
@@ -31,6 +33,8 @@ A CDS API key is required to download ERA5 and ERA5-Land data. Follow the setup 
 ## Download Dataset
 
 All data-preparation scripts live in the `data/` folder and should be **run from that folder**.
+
+![Data pipeline — ERA5 inputs, static fields, ERA5-Land target, and residual](figures/datamodels.png)
 
 ### 1. ERA5 coarse inputs (0.25°)
 
@@ -207,6 +211,8 @@ python plot_snapshot.py
 python plot_tp.py
 # Output: plots/colorful_tp_{date}.png
 ```
+
+![Precipitation snapshot — all models vs ERA5-Land truth (2025-09-28)](figures/colorful_tp_2025-09-28.png)
 
 ### Ensemble mean and spread
 
