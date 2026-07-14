@@ -14,7 +14,7 @@ We propose CP-Flow, a residual-based framework that combines conditional flow ma
 
 ## Highlights
 
-**Sampling efficiency** — 30-member ensemble over all 8760 hourly fields of 2025 on a single NVIDIA H100:
+**Sampling efficiency** - 30-member ensemble over all 8760 hourly fields of 2025 on a single NVIDIA H100:
 
 | Model                     | NFE / member | Full-year runtime | Speedup vs. distill |
 | ------------------------- | -----------: | ----------------: | ------------------: |
@@ -22,7 +22,7 @@ We propose CP-Flow, a residual-based framework that combines conditional flow ma
 | Flow Matching teacher     |           49 |           22.83 h |        43.3× slower |
 | **Distill (student)**     |        **1** |     **31.60 min** |            **1.0×** |
 
-**Physical validity** — student ensemble, averaged across 30 members over 2025:
+**Physical validity** - student ensemble, averaged across 30 members over 2025:
 
 | Constraint         | Raw output | After hard reconstruction |
 | ------------------ | ---------: | ------------------------: |
@@ -43,10 +43,6 @@ CP-Flow/
 ├── isd/                # NOAA ISD station data for external validation
 ├── figures/            # Paper figures (framework, data pipeline, snapshots)
 ├── plots/              # Generated evaluation plots
-├── model_unet/         # UNet baseline checkpoint (unet.pt)
-├── model_diffusion/    # EDM diffusion checkpoint (diffusion.pt)
-├── model_fm/           # Flow Matching teacher checkpoint (flowmatching.pt)
-├── model_distill/      # One-step distilled student checkpoint (distill.pt)
 ├── model_checkpoint/   # Training intermediates and best-so-far weights
 └── environment.yml     # Conda environment specification
 ```
