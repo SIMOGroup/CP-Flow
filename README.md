@@ -6,13 +6,13 @@
 
 One-step probabilistic downscaling of hourly ERA5 (0.25°) to ERA5-Land (0.1°) over Vietnam for five near-surface variables (t2m, u10, v10, d2m, tp).
 
-## ✨ Overview
+## Overview
 
-- 🎓 **Teacher:** a conditional flow-matching model generates the ERA5-Land residual relative to bilinear ERA5 (49 NFE).
-- ⚡ **Student:** a one-step student distilled with the OFTSR trajectory scheme plus a **fair CRPS data term**, so it learns from the data and can surpass its teacher (1 NFE per member).
-- 🔒 **Constraints:** every member satisfies `d2m ≤ t2m` and `tp ≥ 0` by construction.
+- **Teacher:** a conditional flow-matching model generates the ERA5-Land residual relative to bilinear ERA5 (49 NFE).
+- **Student:** a one-step student distilled with the OFTSR trajectory scheme plus a **fair CRPS data term**, so it learns from the data and can surpass its teacher (1 NFE per member).
+- **Constraints:** every member satisfies `d2m ≤ t2m` and `tp ≥ 0` by construction.
 
-## 📈 Highlights
+## Highlights
 
 30-member ensembles for all 8760 hours of 2025 on one NVIDIA H100:
 
@@ -24,7 +24,7 @@ One-step probabilistic downscaling of hourly ERA5 (0.25°) to ERA5-Land (0.1°) 
 
 CP-Flow's members also have the lowest or tied-lowest error in 38 of 42 seasonal distribution and extreme indices, with no constraint violations.
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```
 CP-Flow/
@@ -35,7 +35,7 @@ CP-Flow/
 └── environment.yml
 ```
 
-## 🛠️ Setup
+## Setup
 
 ```bash
 conda env create -f environment.yml
@@ -44,7 +44,7 @@ conda activate CP-Flow
 
 A [CDS API key](https://cds.climate.copernicus.eu/how-to-api) is needed to download ERA5 and ERA5-Land. Data paths are set at the top of each script.
 
-## 📥 Data
+## Data
 
 **Download** (from `data/`):
 
@@ -66,7 +66,7 @@ python convert_to_zarr.py            # NetCDF → Zarr
 python compute_normstats_land.py     # copy the printed statistics into src/Dataset.py
 ```
 
-## 🧠 Training
+## Training
 
 Run from the repository root (checkpoints are saved to `model_final/`):
 
@@ -80,7 +80,7 @@ python src/TrainDistillCrps.py       # CP-Flow (set w_crps in main() for the abl
 
 Rename the student outputs to `distill.pt` and `distill_crps{λ}.pt` (e.g., `distill_crps0.1.pt` for CP-Flow), the names the inference scripts load.
 
-## 🚀 Inference
+## Inference
 
 Run from `inference/`:
 
@@ -91,7 +91,7 @@ python run_all_predictions.py   # bilinear, U-Net, EDM, FM, student without the 
 python run_mcdropout.py         # CP-Flow and the λ_CRPS ablation students
 ```
 
-## 📊 Reproduce the Paper
+## Reproduce the Paper
 
 | Script                              | Reproduces                              |
 | ----------------------------------- | --------------------------------------- |
