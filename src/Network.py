@@ -148,8 +148,11 @@ class UNetBlock(torch.nn.Module):
 
         if self.num_heads:
             q, k, v = self.qkv(self.norm2(x)).reshape(x.shape[0] * self.num_heads, x.shape[1] // self.num_heads, 3, -1).unbind(2)
-            w = AttentionOp.apply(q, k)
-            a = torch.einsum('nqk,nck->ncq', w, v)
+            # Fused attention (flash / memory-efficient kernel). Same math as
+            # AttentionOp (softmax(q^T k / sqrt(c)) v) but never materialises
+            # the (L x L) weight matrix, which at 50x50 is 2500 x 2500 per head.
+            a = torch.nn.functional.scaled_dot_product_attention(
+                q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2)
             x = self.proj(a.reshape(*x.shape)).add_(x)
             x = x * self.skip_scale
         return x
@@ -301,6 +304,12 @@ class EDMPrecond(torch.nn.Module):
       c_out  : output scale — amplifies the network residual
       c_in   : input normalisation — keeps activations unit-scale
       c_noise: log-compressed sigma fed to the noise embedding
+
+    legacy_cond_scaling=True (default) applies c_in to the concatenated
+    [x, condition], as in the reference implementation the EDM baseline follows;
+    the paper's EDM results and the shipped diffusion.pt use this setting.
+    legacy_cond_scaling=False scales only the noisy state x and passes the
+    condition unscaled, as in standard EDM (needs retraining).
     """
     def __init__(self,
         img_resolution,                     # Image resolution.
@@ -312,6 +321,7 @@ class EDMPrecond(torch.nn.Module):
         sigma_max       = float('inf'),     # Maximum supported noise level.
         sigma_data      = 1.0,              # Expected standard deviation of # the training data.
         model_type      = 'UNet',           # Class name of the underlying model.
+        legacy_cond_scaling = True,         # Scale the condition by c_in too (paper's EDM baseline).
         **model_kwargs,                     # Keyword arguments for the underlying model.
     ):
         super().__init__()
@@ -323,19 +333,16 @@ class EDMPrecond(torch.nn.Module):
         self.sigma_min = sigma_min
         self.sigma_max = sigma_max
         self.sigma_data = sigma_data
+        self.legacy_cond_scaling = legacy_cond_scaling
         self.model = globals()[model_type](
             img_resolution=img_resolution, in_channels=in_channels,
             out_channels=out_channels, label_dim=label_dim, **model_kwargs)
 
     def forward(self, x, sigma, condition_img=None, class_labels=None,
                 force_fp32=True, **model_kwargs):
-        if condition_img is not None:
-            in_img = torch.cat([x, condition_img], dim=1)
-        else:
-            in_img = x
         sigma = sigma.reshape(-1, 1, 1, 1)
-        class_labels = None if self.label_dim == 0 else torch.zeros([1, self.label_dim], device=in_img.device) if class_labels is None else class_labels.to(torch.float32).reshape(-1, self.label_dim)
-        dtype = torch.float16 if (self.use_fp16 and not force_fp32 and in_img.device.type == 'cuda') else torch.float32
+        class_labels = None if self.label_dim == 0 else torch.zeros([1, self.label_dim], device=x.device) if class_labels is None else class_labels.to(torch.float32).reshape(-1, self.label_dim)
+        dtype = torch.float16 if (self.use_fp16 and not force_fp32 and x.device.type == 'cuda') else torch.float32
 
         # EDM preconditioning scalars (Karras et al. Eq. 7)
         c_skip = self.sigma_data ** 2 / (sigma ** 2 + self.sigma_data ** 2)
@@ -343,7 +350,15 @@ class EDMPrecond(torch.nn.Module):
         c_in = 1 / (self.sigma_data ** 2 + sigma ** 2).sqrt()
         c_noise = sigma.log() / 4   # log-compress sigma for the noise embedding
 
-        F_x = self.model((c_in * in_img).to(dtype),
+        # c_in normalises the noisy state only; the condition stays at unit scale
+        if condition_img is None:
+            in_img = c_in * x
+        elif self.legacy_cond_scaling:
+            in_img = c_in * torch.cat([x, condition_img], dim=1)
+        else:
+            in_img = torch.cat([c_in * x, condition_img], dim=1)
+
+        F_x = self.model(in_img.to(dtype),
                          noise_labels=c_noise.flatten(),
                          class_labels=class_labels, **model_kwargs).to(dtype)
         assert F_x.dtype == dtype

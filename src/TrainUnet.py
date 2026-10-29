@@ -117,6 +117,10 @@ def main():
     os.makedirs('./model_final', exist_ok=True)
 
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
+    torch.backends.cudnn.benchmark = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
 
     unet_model = UNet((200, 200), 7, 5, label_dim=2, use_diffuse=False)
     unet_model.to(device)

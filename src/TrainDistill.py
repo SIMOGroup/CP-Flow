@@ -86,10 +86,14 @@ class DistillLoss:
 
         losses = {}
 
-        # Student velocities at t and s evaluated at the same noise x0
+        # Student velocities at t, s and t_min, all evaluated at the same noise x0
         # (not at x_t) - this is what makes it a one-step sampler.
-        v_pred_t    = student(x0, t, condition_img=condition_img, class_labels=class_labels)
-        v_pred_s    = student(x0, s, condition_img=condition_img, class_labels=class_labels)
+        # One forward pass on a 3B batch instead of three passes on B: same
+        # result (GroupNorm is per-sample) but much better GPU utilisation.
+        v_all = student(x0.repeat(3, 1, 1, 1), torch.cat([t, s, t_min]),
+                        condition_img=condition_img.repeat(3, 1, 1, 1),
+                        class_labels=class_labels.repeat(3, 1))
+        v_pred_t, v_pred_s, v_pred_tmin = v_all.chunk(3, dim=0)
         # Approximate x_t from the student prediction
         xt          = x0 + t.view(-1, 1, 1, 1) * v_pred_t.detach()
         v_teacher_t = self._teacher_v(xt, t, s, t_step, condition_img, class_labels)
@@ -101,8 +105,6 @@ class DistillLoss:
         losses["loss_distil"] = self._masked_mean((v_pred_s - target).pow(2), land_mask)
 
         # L_boundary: at t=t_min, student must agree with teacher exactly.
-        v_pred_tmin = student(x0, t_min, condition_img=condition_img,
-                              class_labels=class_labels)
         with torch.no_grad():
             v_teach_tmin = self.teacher(x0, t_min, condition_img=condition_img,
                                         class_labels=class_labels)
@@ -254,6 +256,10 @@ def main():
     os.makedirs('./model_final', exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
+    torch.backends.cudnn.benchmark = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
 
     teacher = FMPrecond((200, 200), 12, 5, label_dim=2).to(device)
     teacher.load_state_dict(torch.load(teacher_ckpt, map_location=device, weights_only=True))

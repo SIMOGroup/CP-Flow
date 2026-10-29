@@ -25,9 +25,11 @@ import numpy as np
 year     = 2025
 out_dir  = os.path.dirname(os.path.abspath(__file__))
 
-# Vietnam bounding box (slightly smaller)
-LAT_MIN, LAT_MAX = 8.0, 24.0
-LON_MIN, LON_MAX = 100.0, 110.0
+# Common domain of the ERA5 and ERA5-Land grids (see data/download_era5*_train.py)
+#   ERA5      : lat 5.25–25.0, lon 100.25–120.0 (0.25°)
+#   ERA5-Land : lat 5.1–25.0,  lon 100.1–120.0  (0.1°)
+LAT_MIN, LAT_MAX = 5.25, 25.0
+LON_MIN, LON_MAX = 100.25, 120.0
 
 NOAA_BASE   = "https://www.ncei.noaa.gov/pub/data/noaa"
 LITE_BASE   = f"{NOAA_BASE}/isd-lite/{year}"

@@ -1,6 +1,6 @@
 import torch
 from Network import UNet, EDMPrecond, FMPrecond
-from sampling import rk2_sampler, one_step_sampler
+from sampling import rk2_sampler, euler_sampler, one_step_sampler
 import numpy as np
 import matplotlib.pyplot as plt
 from Dataset import UpscaleDatasetMeo
@@ -73,17 +73,20 @@ def sample_model_EDS(input_batch, model, device, dataset, num_steps=40,
     return coarse, fine, predicted
 
 @torch.no_grad()
-def sample_flowmatching(input_batch, model, device, dataset, num_steps=25, sigma_p=1.0):
+def sample_flowmatching(input_batch, model, device, dataset, num_steps=25, sigma_p=1.0,
+                        sampler="rk2"):
+    """sampler='rk2' → 2*num_steps-1 NFE, sampler='euler' → num_steps NFE."""
     images_input = input_batch["inputs"].to(device)
     coarse, fine  = input_batch["coarse"], input_batch["fine"]
     labels = torch.stack((input_batch["doy"].to(device),
                           input_batch["hour"].to(device)), dim=1)
     x0 = sigma_p * torch.randn((images_input.shape[0], 5,
                                  images_input.shape[2], images_input.shape[3]), device=device)
-    pred_resid, _ = rk2_sampler(model, x0,
-                                 condition_img=images_input,
-                                 class_labels=labels,
-                                 sample_N=num_steps)
+    sample_fn = euler_sampler if sampler == "euler" else rk2_sampler
+    pred_resid, _ = sample_fn(model, x0,
+                              condition_img=images_input,
+                              class_labels=labels,
+                              sample_N=num_steps)
     predicted = dataset.residual_to_fine_image(pred_resid.detach().cpu().float(), coarse)
     return coarse, fine, predicted
 

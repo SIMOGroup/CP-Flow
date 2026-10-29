@@ -1,3 +1,33 @@
 note.txt
-_pycache__/
+
+# Python
+__pycache__/
 *.pyc
+.ipynb_checkpoints/
+
+# Paper, response letters and their LaTeX build files
+*.tex
+reviewers/
+*.aux
+*.bbl
+*.blg
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.pdf
+
+# Scripts not used for the paper
+inference/archive/
+
+# Local outputs (checkpoints are too large for GitHub)
+model_checkpoint/
+log/
+plots/
+
+# Editor and OS files
+.vscode/
+.claude/
+desktop.ini
+Thumbs.db
+.DS_Store

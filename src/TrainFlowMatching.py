@@ -170,6 +170,10 @@ def main():
     os.makedirs('./model_final', exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
+    torch.backends.cudnn.benchmark = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
     network = FMPrecond((200, 200), 12, 5, label_dim=2).to(device)
 
     if torch.cuda.device_count() > 1:

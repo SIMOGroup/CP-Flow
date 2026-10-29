@@ -198,6 +198,10 @@ def main():
 
     # Define device
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
+    torch.backends.cudnn.benchmark = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
     network = Network.EDMPrecond((200, 200), 12, 5, label_dim=2)
     network.to(device)
 
