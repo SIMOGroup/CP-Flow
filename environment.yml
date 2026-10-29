@@ -1,4 +1,4 @@
-name: climatediffuse
+name: CP-Flow
 
 channels:
   - pytorch

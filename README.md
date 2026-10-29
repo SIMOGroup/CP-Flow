@@ -16,11 +16,11 @@ One-step probabilistic downscaling of hourly ERA5 (0.25°) to ERA5-Land (0.1°) 
 
 30-member ensembles for all 8760 hours of 2025 on one NVIDIA H100:
 
-| Model                 | NFE | Test-year time | CRPS vs. CP-Flow  |
-| --------------------- | --: | -------------: | ----------------- |
-| EDM                   |  99 |        46.74 h | 15.5–52.1% higher |
-| Flow-matching teacher |  49 |        22.83 h | 2.4–13.2% higher  |
-| **CP-Flow**           |   **1** |   **31.6 min** | **lowest for all 5 variables** |
+| Model                 |   NFE | Test-year time | CRPS vs. CP-Flow               |
+| --------------------- | ----: | -------------: | ------------------------------ |
+| EDM                   |    99 |        46.74 h | 15.5–52.1% higher              |
+| Flow-matching teacher |    49 |        22.83 h | 2.4–13.2% higher               |
+| **CP-Flow**           | **1** |   **31.6 min** | **lowest for all 5 variables** |
 
 CP-Flow's members also have the lowest or tied-lowest error in 38 of 42 seasonal distribution and extreme indices, with no constraint violations.
 
@@ -39,7 +39,7 @@ CP-Flow/
 
 ```bash
 conda env create -f environment.yml
-conda activate climatediffuse
+conda activate CP-Flow
 ```
 
 A [CDS API key](https://cds.climate.copernicus.eu/how-to-api) is needed to download ERA5 and ERA5-Land. Data paths are set at the top of each script.
@@ -66,16 +66,6 @@ python convert_to_zarr.py            # NetCDF → Zarr
 python compute_normstats_land.py     # copy the printed statistics into src/Dataset.py
 ```
 
-## 📦 Pretrained Checkpoints
-
-Download the weights from the [Releases page](https://github.com/SIMOGroup/CP-Flow/releases) into `model_final/` at the repository root:
-
-| File | Model |
-| ---- | ----- |
-| `distill_crps0.1.pt` | ⭐ **CP-Flow** (λ_CRPS = 0.1) |
-| `flowmatching.pt` · `diffusion.pt` · `unet.pt` | Teacher (FM), EDM and U-Net baselines |
-| `distill.pt` · `distill_crps0.03.pt` · `distill_crps0.3.pt` | Ablation students (λ_CRPS = 0, 0.03, 0.3) |
-
 ## 🧠 Training
 
 Run from the repository root (checkpoints are saved to `model_final/`):
@@ -88,7 +78,7 @@ python src/TrainDistill.py           # student without the CRPS term
 python src/TrainDistillCrps.py       # CP-Flow (set w_crps in main() for the ablation)
 ```
 
-Rename the student outputs to the file names in the table above.
+Rename the student outputs to `distill.pt` and `distill_crps{λ}.pt` (e.g., `distill_crps0.1.pt` for CP-Flow), the names the inference scripts load.
 
 ## 🚀 Inference
 
@@ -103,14 +93,14 @@ python run_mcdropout.py         # CP-Flow and the λ_CRPS ablation students
 
 ## 📊 Reproduce the Paper
 
-| Script | Reproduces |
-| ------ | ---------- |
-| `compare_grid_scores.py` | CRPS, MAE and SSR (Tables I–II) |
-| `compare_cor.py` · `compare_auc.py` | COR and AUC (Table I) |
-| `compare_seasonal_skill.py` | Seasonal CRPSS and BSS (Section IV-A) |
-| `compare_control_time.py` | Control-time sweep (Section IV-B) |
-| `compare_value_indices.py` | VALUE indices of members (Section IV-C) |
-| `plot_bias_correlation.py` | One-point correlation maps (Fig. 1) |
-| `compare_stations.py` | ISD station scores (Section IV-E) |
-| `check_constraints.py` | Constraint violations (Section II-D) |
-| `plot_rank_histograms.py` | Rank histograms |
+| Script                              | Reproduces                              |
+| ----------------------------------- | --------------------------------------- |
+| `compare_grid_scores.py`            | CRPS, MAE and SSR (Tables I–II)         |
+| `compare_cor.py` · `compare_auc.py` | COR and AUC (Table I)                   |
+| `compare_seasonal_skill.py`         | Seasonal CRPSS and BSS (Section IV-A)   |
+| `compare_control_time.py`           | Control-time sweep (Section IV-B)       |
+| `compare_value_indices.py`          | VALUE indices of members (Section IV-C) |
+| `plot_bias_correlation.py`          | One-point correlation maps (Fig. 1)     |
+| `compare_stations.py`               | ISD station scores (Section IV-E)       |
+| `check_constraints.py`              | Constraint violations (Section II-D)    |
+| `plot_rank_histograms.py`           | Rank histograms                         |
