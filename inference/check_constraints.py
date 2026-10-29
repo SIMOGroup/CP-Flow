@@ -5,7 +5,7 @@ over members:
       d2m == t2m and tp == 0, read from the saved fields (stored without lossy packing)
 
 Run from the inference/ folder:
-    python compare_constraints.py
+    python check_constraints.py
 
 Output: printed table (% of land pixel-hours)
 """

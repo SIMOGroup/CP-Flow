@@ -35,11 +35,11 @@ era5_dir   = "/mnt/data/minhnn3/full_data"
 target_dir = "/mnt/data/minhnn3/target"
 model_dir  = os.path.join(os.path.dirname(__file__), '..', 'model_final')
 
-# checkpoint (src/TrainDistill2*.py) → sample dir
+# checkpoint (best EMA weights of src/TrainDistillCrps.py, see README) → sample dir
 runs = {
-    "distill2_best_sp1.0_w1.0_0.1_0.015_crps0.03.pt": "/mnt/data/minhnn3/distill_crps0.03_mcdrop_sample_dir",
-    "distill2_best_sp1.0_w1.0_0.1_0.015_crps0.1.pt":  "/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir",
-    "distill2_best_sp1.0_w1.0_0.1_0.015_crps0.3.pt":  "/mnt/data/minhnn3/distill_crps0.3_mcdrop_sample_dir",
+    "distill_crps0.03.pt": "/mnt/data/minhnn3/distill_crps0.03_mcdrop_sample_dir",
+    "distill_crps0.1.pt":  "/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir",
+    "distill_crps0.3.pt":  "/mnt/data/minhnn3/distill_crps0.3_mcdrop_sample_dir",
 }
 
 varnames = ["t2m", "u10", "v10", "d2m", "tp"]

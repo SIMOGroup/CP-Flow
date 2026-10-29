@@ -22,8 +22,13 @@ inference/archive/
 
 # Local outputs (checkpoints are too large for GitHub)
 model_checkpoint/
+model_final/
 log/
 plots/
+result_*/
+results_*/
+run_*/
+runs_*/
 
 # Editor and OS files
 .vscode/

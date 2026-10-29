@@ -1,12 +1,8 @@
 """Phase 2 (variant): one-step distillation with an added data term (fair CRPS).
 
-Run from the src/ folder:
-    python TrainDistill2.py
+Run from the repository root:
+    python src/TrainDistillCrps.py
 
-
-COR
-AUC
-    
 Same three teacher-matching terms as TrainDistill.py, plus a proper scoring
 rule against the ERA5-Land residual so the student is no longer bounded by
 the teacher and is directly rewarded for ensemble spread:
@@ -205,8 +201,8 @@ def _state(model):
             else model.state_dict())
 
 def main(w_crps=0.1, num_epochs=30):
-    """w_crps: weight of the CRPS term; num_epochs: maximum epochs (early stopping may end sooner).
-    See TrainDistill2_crps003.py / _crps03.py."""
+    """w_crps: weight of the CRPS term (0.03 and 0.3 for the ablation); num_epochs:
+    maximum epochs (early stopping may end sooner)."""
     batch_size = 12          # 5B forward per step; lower to 8 if out of memory
     learning_rate = 1e-5
     accum = 2
