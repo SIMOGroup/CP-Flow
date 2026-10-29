@@ -27,10 +27,10 @@ A constraint-preserving output parameterization reconstructs dewpoint from a pre
 
 Area-weighted CRPS over land (K, m s⁻¹, mm h⁻¹; lower is better):
 
-| Model                 |    t2m |    u10 |    v10 |    d2m |     tp |
-| --------------------- | -----: | -----: | -----: | -----: | -----: |
-| EDM                   | 0.4608 | 0.1601 | 0.1740 | 0.4380 | 0.0097 |
-| Flow-matching teacher | 0.2306 | 0.1237 | 0.1255 | 0.2398 | 0.0094 |
+| Model                 |        t2m |        u10 |        v10 |        d2m |         tp |
+| --------------------- | ---------: | ---------: | ---------: | ---------: | ---------: |
+| EDM                   |     0.4608 |     0.1601 |     0.1740 |     0.4380 |     0.0097 |
+| Flow-matching teacher |     0.2306 |     0.1237 |     0.1255 |     0.2398 |     0.0094 |
 | **CP-Flow**           | **0.2205** | **0.1207** | **0.1188** | **0.2328** | **0.0082** |
 
 - CP-Flow is 43.3× faster than its teacher and 88.7× faster than EDM, while lowering the CRPS by 2.4–13.2% and 15.5–52.1%.
@@ -150,24 +150,6 @@ python download_isd.py
 
 ---
 
-## Pretrained Checkpoints
-
-The checkpoints (about 216 MB each) are too large for the git repository. Download them from the [Releases page](https://github.com/SIMOGroup/CP-Flow/releases) into a `model_final/` folder at the repository root:
-
-| File                  | Model                                         | NFE | Used for                  |
-| --------------------- | --------------------------------------------- | --: | ------------------------- |
-| `unet.pt`             | U-Net                                         |   1 | Baseline                  |
-| `diffusion.pt`        | EDM                                           |  99 | Baseline                  |
-| `flowmatching.pt`     | Flow-matching teacher (FM)                    |  49 | Teacher and baseline      |
-| `distill_crps0.1.pt`  | **CP-Flow** (λ_CRPS = 0.1)                    |   1 | Main model                |
-| `distill.pt`          | Student without the CRPS term (λ_CRPS = 0)    |   1 | Ablation (Table II)       |
-| `distill_crps0.03.pt` | Student with λ_CRPS = 0.03                    |   1 | Ablation (Table II)       |
-| `distill_crps0.3.pt`  | Student with λ_CRPS = 0.3                     |   1 | Ablation (Table II)       |
-
-With the checkpoints in place, skip ahead to [Generate Predictions](#generate-predictions).
-
----
-
 ## Train the Models
 
 Run the training scripts **from the repository root**, so that checkpoints are saved to `model_final/`, where the inference scripts read them.
@@ -228,17 +210,17 @@ python run_mcdropout.py
 
 Run from `inference/` after generating the predictions. Tables are printed to the console and figures are saved to `plots/`.
 
-| Script                      | Reproduces                                                              |
-| --------------------------- | ----------------------------------------------------------------------- |
-| `compare_grid_scores.py`    | CRPS, member-wise MAE and SSR (Tables I and II)                         |
-| `compare_cor.py`            | Anomaly correlation of the ensemble mean (Table I)                      |
-| `compare_auc.py`            | AUC for `tp ≥ 1 mm/h` (Table I)                                         |
-| `compare_seasonal_skill.py` | Seasonal CRPSS and BSS relative to bilinear ERA5 (Section IV-A)         |
-| `compare_control_time.py`   | Control-time sweep of the student without the CRPS term (Section IV-B)  |
-| `compare_value_indices.py`  | VALUE indices of individual members (Section IV-C)                      |
+| Script                      | Reproduces                                                               |
+| --------------------------- | ------------------------------------------------------------------------ |
+| `compare_grid_scores.py`    | CRPS, member-wise MAE and SSR (Tables I and II)                          |
+| `compare_cor.py`            | Anomaly correlation of the ensemble mean (Table I)                       |
+| `compare_auc.py`            | AUC for `tp ≥ 1 mm/h` (Table I)                                          |
+| `compare_seasonal_skill.py` | Seasonal CRPSS and BSS relative to bilinear ERA5 (Section IV-A)          |
+| `compare_control_time.py`   | Control-time sweep of the student without the CRPS term (Section IV-B)   |
+| `compare_value_indices.py`  | VALUE indices of individual members (Section IV-C)                       |
 | `plot_bias_correlation.py`  | One-point correlation differences and mean \|Δρ\| (Fig. 1, Section IV-D) |
-| `compare_stations.py`       | Station CRPS, MAE and bias at 205 ISD stations (Section IV-E)           |
-| `check_constraints.py`      | Constraint violations with and without the ReLU (Section II-D)          |
-| `plot_rank_histograms.py`   | Rank histograms of EDM, FM and CP-Flow                                  |
+| `compare_stations.py`       | Station CRPS, MAE and bias at 205 ISD stations (Section IV-E)            |
+| `check_constraints.py`      | Constraint violations with and without the ReLU (Section II-D)           |
+| `plot_rank_histograms.py`   | Rank histograms of EDM, FM and CP-Flow                                   |
 
-`compare_control_time.py` is set up for the 2024 validation sweep. For the λ_CRPS = 0 rows of Table II, set `year_start = 2025`, `year_end = 2026`, `stride = 1` and `mc_dropout = False` at the top of the script.
+`compare_control_time.py` is set up for the 2024 validation sweep. For the λ_CRPS = 0 rows of Table II, set the year to 2025, the stride to 1 and `mc_dropout = False` at the top of the script.
