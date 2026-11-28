@@ -3,11 +3,13 @@ import copy
 import torch
 import Network
 from tqdm import tqdm
-import numpy as np
 import matplotlib.pyplot as plt
 from torch.utils.tensorboard import SummaryWriter
 from torch.optim.lr_scheduler import ReduceLROnPlateau
+import argparse
+import json
 import os
+from paths import ERA5_DIR, TARGET_DIR, MODEL_DIR, RUNS_DIR, CHECKPOINTS
 
 class EDMLoss:
     """EDM training loss (Karras et al. 2022).
@@ -122,79 +124,34 @@ def validation_step(model, loss_fn, data_loader, device="cuda"):
         epoch_losses.append(loss.item())
     return sum(epoch_losses) / len(epoch_losses)
 
-@torch.no_grad()
-def sample_model(model, dataloader, num_steps=40, sigma_min=0.002,
-                 sigma_max=80, rho=7, S_churn=40, S_min=0,
-                 S_max=float('inf'), S_noise=1, device="cuda"):
+def parse_args():
+    p = argparse.ArgumentParser(description="Train the EDM diffusion baseline")
+    p.add_argument("--epochs", type=int, default=150, help="maximum epochs")
+    p.add_argument("--patience", type=int, default=15, help="early stopping on the validation loss")
+    p.add_argument("--batch_size", type=int, default=32, help="per step, before accumulation")
+    p.add_argument("--accum", type=int, default=2, help="gradient accumulation steps")
+    p.add_argument("--lr", type=float, default=0.0001)
+    p.add_argument("--out", default=CHECKPOINTS["edm"], help="checkpoint name in MODEL_DIR")
+    return p.parse_args()
 
-    batch = next(iter(dataloader))
-    images_input = batch["inputs"].to(device)
-    coarse, fine = batch["coarse"], batch["fine"]
+def save_record(args, **results):
+    """Settings and results of the run, next to the checkpoint."""
+    path = os.path.splitext(os.path.join(MODEL_DIR, args.out))[0] + ".json"
+    with open(path, "w") as f:
+        json.dump({**vars(args), **results}, f, indent=2)
+    print(f"Settings and results saved to {path}")
 
-    condition_params = torch.stack(
-        (batch["doy"].to(device),
-         batch["hour"].to(device)), dim=1)
-
-    net = model.module if isinstance(model, torch.nn.DataParallel) else model
-    sigma_min = max(sigma_min, net.sigma_min)
-    sigma_max = min(sigma_max, net.sigma_max)
-
-    init_noise = torch.randn((images_input.shape[0], 5, images_input.shape[2],
-                              images_input.shape[3]),
-                             dtype=torch.float64, device=device)
-
-    # Time step discretization.
-    step_indices = torch.arange(num_steps, dtype=torch.float64,
-                                device=init_noise.device)
-    t_steps = (sigma_max ** (1 / rho) + step_indices / (num_steps - 1)
-               * (sigma_min ** (1 / rho) - sigma_max ** (1 / rho))) ** rho
-    t_steps = torch.cat([net.round_sigma(t_steps),
-                         torch.zeros_like(t_steps[:1])])  # t_N = 0
-
-    # Main sampling loop.
-    x_next = init_noise.to(torch.float64) * t_steps[0]
-    for i, (t_cur, t_next) in enumerate(zip(t_steps[:-1], t_steps[1:])): # 0, ..., N-1
-        x_cur = x_next
-
-        # Increase noise temporarily.
-        gamma = min(S_churn / num_steps, np.sqrt(2) - 1) if S_min <= t_cur <= S_max else 0
-        t_hat = net.round_sigma(t_cur + gamma * t_cur)
-        x_hat = (x_cur + (t_hat ** 2 - t_cur ** 2).sqrt() * S_noise *
-                 torch.randn_like(x_cur))
-
-        # Euler step.
-        denoised = model(x_hat, t_hat, images_input, condition_params).to(
-            torch.float64)
-        d_cur = (x_hat - denoised) / t_hat
-        x_next = x_hat + (t_next - t_hat) * d_cur
-
-        # Apply 2nd order correction.
-        if i < num_steps - 1:
-            denoised = model(x_next, t_next, images_input,
-                             condition_params).to(torch.float64)
-            d_prime = (x_next - denoised) / t_next
-            x_next = x_hat + (t_next - t_hat) * (0.5 * d_cur + 0.5 * d_prime)
-
-    predicted = dataloader.dataset.residual_to_fine_image(
-        x_next.detach().cpu(), coarse)
-
-    fig, ax = dataloader.dataset.plot_batch(coarse, fine, predicted)
-
-    plt.subplots_adjust(wspace=0, hspace=0)
-    base_error = torch.mean(torch.abs(fine - coarse))
-    pred_error = torch.mean(torch.abs(fine - predicted))
-
-    return (fig, ax), (base_error.item(), pred_error.item())
-
-def main():
-    batch_size = 32
-    learning_rate = 1e-4
-    num_epochs = 150
-    accum = 2
+def main(args):
+    batch_size = args.batch_size
+    learning_rate = args.lr
+    num_epochs = args.epochs
+    accum = args.accum
+    run_dir   = os.path.join(RUNS_DIR, "edm")
+    ckpt_path = os.path.join(MODEL_DIR, args.out)
 
     # Create output directories
-    os.makedirs('./result_diffusion', exist_ok=True)
-    os.makedirs('./model_final', exist_ok=True)
+    os.makedirs(run_dir, exist_ok=True)
+    os.makedirs(MODEL_DIR, exist_ok=True)
 
     # Define device
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -210,8 +167,7 @@ def main():
         network = torch.nn.DataParallel(network)
 
     # define the datasets
-    era5_dir   = "/mnt/data/minhnn3/full_data"
-    target_dir = "/mnt/data/minhnn3/target"
+    era5_dir, target_dir = ERA5_DIR, TARGET_DIR
     dataset_train = UpscaleDatasetMeo(era5_dir, target_dir, year_start=2016, year_end=2024,
                                       constant_variables=["lsm", "z"])
 
@@ -232,14 +188,14 @@ def main():
     
     # scheduler
     scheduler = ReduceLROnPlateau(optimiser, mode='min', factor=0.5, patience=10, min_lr=1e-7)
-    early_stop_patience = 15
+    early_stop_patience = args.patience
     min_delta = 1e-4
     best_val_loss = float('inf')
     patience_counter = 0
     best_model_state = None
 
     # Define the tensorboard writer
-    writer = SummaryWriter("./run_diffusion")
+    writer = SummaryWriter(os.path.join(run_dir, "tensorboard"))
 
     # define loss function
     loss_fn = EDMLoss()
@@ -281,35 +237,18 @@ def main():
             best_model_state = copy.deepcopy(
                 network.module.state_dict() if isinstance(network, torch.nn.DataParallel)
                 else network.state_dict())
-            torch.save(best_model_state, "./model_final/diffusion_best.pt")
+            torch.save(best_model_state, ckpt_path)
         else:
             patience_counter += 1
             if patience_counter >= early_stop_patience:
                 print(f"Early stopping triggered after {step+1} epochs.")
                 break
 
-        if step % 5 == 0:
-            (fig, _), (base_error, pred_error) = sample_model(network, dataloader_val, device=device)
-            fig.savefig(f"./result_diffusion/{step}.png", dpi=300)
-            plt.close(fig)
-
-            writer.add_scalar("Error/base", base_error, step)
-            writer.add_scalar("Error/pred", pred_error, step)
-
-        # # save the model
-        # if train_losses[-1] == min(train_losses):
-        #     torch.save(network.state_dict(), f"./model_diffusion/{step}.pt")
-
-        if best_model_state is not None:
-            torch.save(best_model_state, "./model_final/diffusion_best.pt")
 
     pbar.close()
 
-    # Export best model for inference
-    os.makedirs('./model_checkpoint', exist_ok=True)
-    if best_model_state is not None:
-        torch.save(best_model_state, "./model_final/diffusion.pt")
-        print("Diffusion checkpoint saved to ./model_final/diffusion.pt")
+    print(f"Best checkpoint (validation loss {best_val_loss:.4f}) saved to {ckpt_path}")
+    save_record(args, best_val_loss=best_val_loss, epochs_run=len(val_losses))
 
     plt.figure(figsize=(10, 5))
     plt.plot(train_losses, label="Train Loss", linewidth=2)
@@ -319,12 +258,10 @@ def main():
     plt.title("Diffusion Training and Validation Loss Curves")
     plt.legend()
     plt.grid(True)
-    plt.savefig("./result_diffusion/loss_curve_phys.png", dpi=300)
+    plt.savefig(os.path.join(run_dir, "loss_curve.png"), dpi=300)
     plt.close()
 
-    print("Training completed successfully.")
-    print("Loss curve saved to ./result_diffusion/loss_curve_phys.png")
-    print("TensorBoard logs are in ./run_diffusion (run: tensorboard --logdir ./run_diffusion)")
+    print(f"Loss curve and TensorBoard logs are in {run_dir}")
 
 if __name__ == "__main__":
-    main()
+    main(parse_args())

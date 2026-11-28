@@ -1,18 +1,20 @@
 """Convert ERA5 and ERA5-Land netCDF4 files to Zarr format.
 
-Run from the data/ folder:
-    python convert_to_zarr.py
+Run from the repository root:
+    python data/convert_to_zarr.py
 
 Outputs:
-  /mnt/data/minhnn3/full_data/vn_{year}.zarr
-  /mnt/data/minhnn3/target/vn_target_{year}.zarr
+  ERA5_DIR/vn_{year}.zarr
+  TARGET_DIR/vn_target_{year}_de.zarr
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import xarray as xr
+from paths import ERA5_DIR, TARGET_DIR
 
-era5_dir   = "/mnt/data/minhnn3/full_data"
-target_dir = "/mnt/data/minhnn3/target"
+era5_dir, target_dir = ERA5_DIR, TARGET_DIR
 
 era5_years   = range(2016, 2026)   # 2016–2025
 target_years = range(2016, 2026)   # 2020–2025 (adjust as available)

@@ -6,6 +6,8 @@ Linear interpolation between noise (x0) and clean residual (x1):
     loss:             L = w(t) * || v_theta(x_t, t, cond) - v* ||
 """
 
+import argparse
+import json
 import os
 import copy
 import matplotlib.pyplot as plt
@@ -15,7 +17,7 @@ from torch.optim.lr_scheduler import ReduceLROnPlateau
 from tqdm import tqdm
 from Dataset import UpscaleDatasetMeo
 from Network import FMPrecond
-from sampling import rk2_sampler, euler_sampler
+from paths import ERA5_DIR, TARGET_DIR, MODEL_DIR, RUNS_DIR, CHECKPOINTS
 
 class FMLoss:
     """Rectified flow-matching loss in residual space with ℓ1 objective.
@@ -117,57 +119,33 @@ def validation_step(model, loss_fn, data_loader, device="cuda"):
         epoch_losses.append(loss.item())
     return sum(epoch_losses) / len(epoch_losses)
 
-@torch.no_grad()
-def sample_model(model, dataloader, device="cuda", sampler: str = "rk2", sample_N: int = 25):
-    """Validate the teacher with a multi-step sampler.
+def parse_args():
+    p = argparse.ArgumentParser(description="Train the flow-matching teacher")
+    p.add_argument("--epochs", type=int, default=150, help="maximum epochs")
+    p.add_argument("--patience", type=int, default=15, help="early stopping on the validation loss")
+    p.add_argument("--batch_size", type=int, default=32, help="per step, before accumulation")
+    p.add_argument("--accum", type=int, default=2, help="gradient accumulation steps")
+    p.add_argument("--lr", type=float, default=0.0001)
+    p.add_argument("--out", default=CHECKPOINTS["fm"], help="checkpoint name in MODEL_DIR")
+    return p.parse_args()
 
-    sampler   : 'rk2' or 'euler'
-    sample_N  : number of ODE steps
-    """
-    model.eval()
-    batch = next(iter(dataloader))
-    images_input = batch["inputs"].to(device)
-    coarse, fine = batch["coarse"], batch["fine"]
+def save_record(args, **results):
+    """Settings and results of the run, next to the checkpoint."""
+    path = os.path.splitext(os.path.join(MODEL_DIR, args.out))[0] + ".json"
+    with open(path, "w") as f:
+        json.dump({**vars(args), **results}, f, indent=2)
+    print(f"Settings and results saved to {path}")
 
-    condition_params = torch.stack((batch["doy"].to(device),
-                                    batch["hour"].to(device)), dim=1)
+def main(args):
+    batch_size = args.batch_size
+    learning_rate = args.lr
+    num_epochs = args.epochs
+    accum = args.accum
+    run_dir   = os.path.join(RUNS_DIR, "fm")
+    ckpt_path = os.path.join(MODEL_DIR, args.out)
 
-    x0 = torch.randn((images_input.shape[0], 5,
-                      images_input.shape[2], images_input.shape[3]), device=device)
-
-    if sampler == "euler":
-        pred_resid, nfe = euler_sampler(
-            model, x0,
-            condition_img=images_input,
-            class_labels=condition_params,
-            sample_N=sample_N,
-        )
-    else:
-        pred_resid, nfe = rk2_sampler(
-            model, x0,
-            condition_img=images_input,
-            class_labels=condition_params,
-            sample_N=sample_N, rk2_r=0.5,
-        )
-
-    predicted = dataloader.dataset.residual_to_fine_image(
-        pred_resid.detach().cpu().float(), coarse)
-    
-    fig, ax = dataloader.dataset.plot_batch(coarse, fine, predicted)
-    plt.subplots_adjust(wspace=0, hspace=0)
-    base_err = torch.mean(torch.abs(fine - coarse)).item()
-    pred_err = torch.mean(torch.abs(fine - predicted)).item()
-
-    return (fig, ax), (base_err, pred_err), nfe
-
-def main():
-    batch_size = 32
-    learning_rate = 1e-4
-    num_epochs = 150
-    accum = 2
-
-    os.makedirs('./result_fm', exist_ok=True)
-    os.makedirs('./model_final', exist_ok=True)
+    os.makedirs(run_dir, exist_ok=True)
+    os.makedirs(MODEL_DIR, exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
@@ -180,8 +158,7 @@ def main():
         print(f"Using {torch.cuda.device_count()} GPUs")
         network = torch.nn.DataParallel(network)
 
-    era5_dir   = "/mnt/data/minhnn3/full_data"
-    target_dir = "/mnt/data/minhnn3/target"
+    era5_dir, target_dir = ERA5_DIR, TARGET_DIR
     dataset_train = UpscaleDatasetMeo(era5_dir, target_dir, year_start=2016, year_end=2024,
                                       constant_variables=["lsm", "z"])
     dataset_val = UpscaleDatasetMeo(era5_dir, target_dir, year_start=2024, year_end=2025,
@@ -198,11 +175,11 @@ def main():
     optimiser = torch.optim.AdamW(network.parameters(), lr=learning_rate, weight_decay=1e-2)
     scheduler = ReduceLROnPlateau(optimiser, mode='min', factor=0.5, patience=10, min_lr=1e-7)
 
-    writer = SummaryWriter("./runs_fm")
+    writer = SummaryWriter(os.path.join(run_dir, "tensorboard"))
     loss_fn = FMLoss()
 
     # Early stopping
-    early_stop_patience = 15
+    early_stop_patience = args.patience
     min_delta = 1e-4
     best_val_loss = float('inf')
     patience_counter = 0
@@ -244,33 +221,18 @@ def main():
             best_model_state = copy.deepcopy(
                 network.module.state_dict() if isinstance(network, torch.nn.DataParallel)
                 else network.state_dict())
-            torch.save(best_model_state, "./model_final/flowmatching_best.pt")
+            torch.save(best_model_state, ckpt_path)
         else:
             patience_counter += 1
             if patience_counter >= early_stop_patience:
                 print(f"Early stopping triggered after {step+1} epochs.")
                 break
 
-        # Periodic sampling
-        if step % 5 == 0:
-            (fig, _), (base_err, pred_err), nfe = sample_model(network, dataloader_val, device, sampler="rk2", sample_N=25)
-            fig.savefig(f"./result_fm/ep{step:04d}.png", dpi=300)
-            plt.close(fig)
-
-            writer.add_scalar("error/baseline_l1", base_err, step)
-            writer.add_scalar("error/fm_l1", pred_err, step)
-            writer.add_scalar("sample/nfe", nfe, step)
-
-        if best_model_state is not None:
-            torch.save(best_model_state, "./model_final/flowmatching_best.pt")
 
     pbar.close()
 
-    # Export best model for inference
-    os.makedirs('./model_checkpoint', exist_ok=True)
-    if best_model_state is not None:
-        torch.save(best_model_state, "./model_final/flowmatching.pt")
-        print("Flow matching checkpoint saved to ./model_final/flowmatching.pt")
+    print(f"Best checkpoint (validation loss {best_val_loss:.4f}) saved to {ckpt_path}")
+    save_record(args, best_val_loss=best_val_loss, epochs_run=len(val_losses))
 
     # Final loss curve
     plt.figure(figsize=(10, 5))
@@ -281,12 +243,10 @@ def main():
     plt.title("Flow Matching Training and Validation Loss Curves")
     plt.legend()
     plt.grid(True)
-    plt.savefig("./result_fm/loss_curve_phys.png", dpi=300)
+    plt.savefig(os.path.join(run_dir, "loss_curve.png"), dpi=300)
     plt.close()
 
-    print("Training completed successfully, Sir.")
-    print("Loss curve saved to ./result_fm/loss_curve_phys.png")
-    print("TensorBoard logs are in ./runs_fm")
+    print(f"Loss curve and TensorBoard logs are in {run_dir}")
 
 if __name__ == "__main__":
-    main()
+    main(parse_args())

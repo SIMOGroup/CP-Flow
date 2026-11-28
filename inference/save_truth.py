@@ -4,10 +4,13 @@ reference read by every evaluation script.
 Run from the inference/ folder:
     python save_truth.py
 
-Output: /mnt/data/minhnn3/truth_data/samples_2025-2026.nc
+Output: TRUTH_DIR/samples_2025-2026.nc (src/paths.py)
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import TRUTH_DIR, TARGET_DIR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -15,8 +18,8 @@ import xarray as xr
 year_start = 2025
 year_end   = 2026
 
-target_dir = "/mnt/data/minhnn3/target"
-save_dir   = "/mnt/data/minhnn3/truth_data"
+target_dir = TARGET_DIR
+save_dir   = TRUTH_DIR
 varnames   = ["t2m", "u10", "v10", "d2m", "tp"]
 
 all_times = []

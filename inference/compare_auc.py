@@ -13,24 +13,27 @@ Output: printed table
 
 import multiprocessing as mp
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import SAMPLES, TRUTH_DIR, CACHE_DIR
 import numpy as np
 import xarray as xr
 
 year_start = 2025
 year_end   = 2026
 n_workers  = 5       # ~5 GB each (tp only)
-cache_dir  = "/mnt/data/minhnn3/eval_cache"
-truth_dir  = "/mnt/data/minhnn3/truth_data"
+cache_dir  = CACHE_DIR
+truth_dir  = TRUTH_DIR
 
-tp_thresholds = [1.0]   # mm/h
+tp_thresholds = [0.1, 1.0, 5.0]   # mm/h
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "Bilinear": ("/mnt/data/minhnn3/linearinterpolation_sample_dir", 1),
-    "U-Net":    ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":      ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":       ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow":  ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "Bilinear": (SAMPLES["bilinear"], 1),
+    "U-Net":    (SAMPLES["unet"], 1),
+    "EDM":      (SAMPLES["edm"], 30),
+    "FM":       (SAMPLES["fm"], 30),
+    "CP-Flow":  (SAMPLES["cpflow"], 30),
 }
 
 tag = f"{year_start}-{year_end}"

@@ -14,6 +14,9 @@ Output: printed station counts and tables
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import SAMPLES, TRUTH_DIR, ISD_DIR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -22,17 +25,17 @@ from metrics import crps as crps_fn
 year_start  = 2025
 year_end    = 2026
 max_snap_km = 25.0
-truth_dir   = "/mnt/data/minhnn3/truth_data"
-isd_dir     = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "isd")
+truth_dir   = TRUTH_DIR
+isd_dir     = ISD_DIR
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "Bilinear ERA5": ("/mnt/data/minhnn3/linearinterpolation_sample_dir", 1),
+    "Bilinear ERA5": (SAMPLES["bilinear"], 1),
     "ERA5-Land":     (truth_dir, 1),
-    "U-Net":         ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":           ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":            ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow":       ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "U-Net":         (SAMPLES["unet"], 1),
+    "EDM":           (SAMPLES["edm"], 30),
+    "FM":            (SAMPLES["fm"], 30),
+    "CP-Flow":       (SAMPLES["cpflow"], 30),
 }
 
 era5_vars    = ["t2m", "u10", "v10", "d2m"]

@@ -14,6 +14,9 @@ Output: printed tables, plots/bias_correlation_<var>_lat<lat>_lon<lon>.png
 
 import gc
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import SAMPLES, TRUTH_DIR, PLOT_DIR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -33,19 +36,19 @@ anomaly_vars = ("t2m",)
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "Bilinear ERA5":      ("/mnt/data/minhnn3/linearinterpolation_sample_dir", 1),
-    "ERA5-Land (target)": ("/mnt/data/minhnn3/truth_data", 1),
-    "U-Net":              ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":                ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":                 ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow":            ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "Bilinear ERA5":      (SAMPLES["bilinear"], 1),
+    "ERA5-Land (target)": (TRUTH_DIR, 1),
+    "U-Net":              (SAMPLES["unet"], 1),
+    "EDM":                (SAMPLES["edm"], 30),
+    "FM":                 (SAMPLES["fm"], 30),
+    "CP-Flow":            (SAMPLES["cpflow"], 30),
 }
 truth_label = "ERA5-Land (target)"
 
 tag      = f"{year_start}-{year_end}"
 pc       = ccrs.PlateCarree()
 extent   = [100.0, 120.1, 5, 25.1]
-plot_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plots")
+plot_dir = PLOT_DIR
 
 # grid, land mask, weights and (month, hour) groups
 truth_ds  = xr.open_dataset(f"{models[truth_label][0]}/samples_{tag}.nc", engine="netcdf4")
@@ -125,10 +128,10 @@ def decorate(ax, left_col):
     gl.ylocator      = mticker.FixedLocator([5, 10, 15, 20, 25])
     gl.xlabel_style  = gl.ylabel_style = {"fontsize": 6}
     kw = dict(transform=pc, ha="center", va="center", zorder=7)
-    ax.text(115.5, 14.5, "Biển Đông", fontsize=6.5, color="#2166ac", fontweight="bold",
+    ax.text(115.5, 14.5, "East Sea", fontsize=6.5, color="#2166ac", fontweight="bold",
             fontstyle="italic", alpha=0.55, rotation=30, **kw)
-    ax.text(112.5, 15.2, "Hoàng Sa", fontsize=5.5, color="#555555", fontstyle="italic", **kw)
-    ax.text(114.3, 9.5, "Trường Sa", fontsize=5.5, color="#555555", fontstyle="italic", **kw)
+    ax.text(112.5, 15.2, "Hoang Sa", fontsize=5.5, color="#555555", fontstyle="italic", **kw)
+    ax.text(114.3, 9.5, "Truong Sa", fontsize=5.5, color="#555555", fontstyle="italic", **kw)
 
 def plot(bias_maps, i0, j0, out_path):
     """One row of panels, one per model, with a shared colour bar."""

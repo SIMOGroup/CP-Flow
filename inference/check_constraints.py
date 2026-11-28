@@ -17,14 +17,14 @@ import xarray as xr
 year_start = 2025
 year_end   = 2026
 n_workers  = 4       # ~5 GB each
-truth_dir  = "/mnt/data/minhnn3/truth_data"
+truth_dir  = TRUTH_DIR
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "U-Net":   ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":     ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":      ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow": ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "U-Net":   (SAMPLES["unet"], 1),
+    "EDM":     (SAMPLES["edm"], 30),
+    "FM":      (SAMPLES["fm"], 30),
+    "CP-Flow": (SAMPLES["cpflow"], 30),
 }
 
 tag     = f"{year_start}-{year_end}"

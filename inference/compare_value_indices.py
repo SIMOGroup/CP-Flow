@@ -17,6 +17,9 @@ CP-Flow has the lowest mean absolute difference
 
 import multiprocessing as mp
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import SAMPLES, TRUTH_DIR, CACHE_DIR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -27,18 +30,18 @@ n_workers       = 3       # ~3 GB each (one member and variable at a time)
 wet_threshold   = 0.1     # mm/h
 min_wet         = 20      # wet hours a pixel needs for SDII and the wet-hour P98
 min_wet_extreme = 200     # wet hours a pixel needs for the wet-hour P99.5
-cache_dir       = "/mnt/data/minhnn3/eval_cache"
-truth_dir       = "/mnt/data/minhnn3/truth_data"
+cache_dir       = CACHE_DIR
+truth_dir       = TRUTH_DIR
 
 seasons = {"Dry": [11, 12, 1, 2, 3, 4], "Wet": [5, 6, 7, 8, 9, 10]}
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "Bilinear": ("/mnt/data/minhnn3/linearinterpolation_sample_dir", 1),
-    "U-Net":    ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":      ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":       ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow":  ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "Bilinear": (SAMPLES["bilinear"], 1),
+    "U-Net":    (SAMPLES["unet"], 1),
+    "EDM":      (SAMPLES["edm"], 30),
+    "FM":       (SAMPLES["fm"], 30),
+    "CP-Flow":  (SAMPLES["cpflow"], 30),
 }
 
 varnames      = ["t2m", "u10", "v10", "d2m", "tp"]

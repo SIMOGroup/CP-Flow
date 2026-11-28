@@ -8,20 +8,22 @@ ERA5 at 0.25° (80×80→200×200)
 
 Training years: 2016–2023
 
-Run from the data/ folder:
-    python compute_normstats_land.py
+Run from the repository root:
+    python data/compute_normstats_land.py
 
 Output: printed normalization statistics for Dataset.py
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import numpy as np
 import torch
 import torchvision
 import xarray as xr
+from paths import ERA5_DIR, TARGET_DIR
 
-era5_dir    = "/mnt/data/minhnn3/full_data"
-target_dir  = "/mnt/data/minhnn3/target"
+era5_dir, target_dir = ERA5_DIR, TARGET_DIR
 year_start  = 2016
 year_end    = 2024    # exclusive → 2016–2023
 out_shape   = (200, 200)

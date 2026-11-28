@@ -2,7 +2,6 @@ import torch
 from Network import UNet, EDMPrecond, FMPrecond
 from sampling import rk2_sampler, euler_sampler, one_step_sampler
 import numpy as np
-import matplotlib.pyplot as plt
 from Dataset import UpscaleDatasetMeo
 
 @torch.no_grad()
@@ -106,47 +105,3 @@ def sample_distill(input_batch, model, device, dataset, num_steps=None,
                                       t_realism=t_realism)
     predicted = dataset.residual_to_fine_image(pred_resid.detach().cpu().float(), coarse)
     return coarse, fine, predicted
-
-if __name__ == "__main__":
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
-
-    diff_model = EDMPrecond((80, 80), 12, 5, label_dim=2).to(device)
-    diff_model.load_state_dict(torch.load("./model_checkpoint/diffusion.pt",
-                                          map_location=device, weights_only=True))
-
-    unet_model = UNet((80, 80), 7, 5, label_dim=2, use_diffuse=False).to(device)
-    unet_model.load_state_dict(torch.load("./model_checkpoint/unet.pt",
-                                          map_location=device, weights_only=True))
-
-    fm_model = FMPrecond((80, 80), 12, 5, label_dim=2).to(device)
-    fm_model.load_state_dict(torch.load("./model_checkpoint/teacher.pt",
-                                        map_location=device))
-
-    student_model = FMPrecond((80, 80), 12, 5, label_dim=2).to(device)
-    student_model.load_state_dict(torch.load("./model_checkpoint/student.pt",
-                                             map_location=device))
-
-    data_dir = "/mnt/data/minhnn3/full_data/"
-    dataset_test = UpscaleDatasetMeo(data_dir, year_start=2025, year_end=2026,
-                                     constant_variables=["lsm", "z"])
-    batch = dataset_test[0:4]
-
-    models_to_test = [
-        ("Diffusion",    diff_model,    lambda b, m: sample_model_EDS(b, m, device, dataset_test)),
-        ("UNet",         unet_model,    lambda b, m: sample_unet(b, m, device, dataset_test)),
-        ("Flow Matching", fm_model,     lambda b, m: sample_flowmatching(b, m, device, dataset_test)),
-        ("Distill",      student_model, lambda b, m: sample_distill(b, m, device, dataset_test)),
-    ]
-
-    fig, axs = plt.subplots(len(models_to_test), 3, figsize=(12, 3 * len(models_to_test)))
-    for row, (name, model, fn) in enumerate(models_to_test):
-        coarse, fine, predicted = fn(batch, model)
-        axs[row, 0].pcolormesh(coarse[0, 0])
-        axs[row, 0].set_title(f"{name} — Coarse")
-        axs[row, 1].pcolormesh(fine[0, 0])
-        axs[row, 1].set_title(f"{name} — Fine")
-        axs[row, 2].pcolormesh(predicted[0, 0])
-        axs[row, 2].set_title(f"{name} — Predicted")
-
-    plt.tight_layout()
-    plt.show()

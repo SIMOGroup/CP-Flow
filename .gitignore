@@ -8,6 +8,7 @@ __pycache__/
 # Paper, response letters and their LaTeX build files
 *.tex
 reviewers/
+els-cas-templates/
 *.aux
 *.bbl
 *.blg
@@ -19,11 +20,17 @@ reviewers/
 
 # Scripts not used for the paper
 inference/archive/
+study_area_figure/
 
-# Local outputs (checkpoints are too large for GitHub)
+# Local data and outputs (checkpoints are too large for GitHub)
+data_store/
 model_checkpoint/
 model_final/
+checkpoints/
+runs/
 log/
+results_logs/
+figures/
 plots/
 result_*/
 results_*/

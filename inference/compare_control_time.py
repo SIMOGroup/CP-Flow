@@ -22,20 +22,20 @@ from torch.utils.data import DataLoader, Subset
 from metrics import load_weights, crps as crps_fn
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+from paths import ERA5_DIR, TARGET_DIR, TMP_DIR, checkpoint
 from Inference import *
 
 year_start = 2024
 year_end   = 2025
 stride     = 3       # every stride-th hour
 mc_dropout = True    # dropout on at inference
-ckpt       = "distill.pt"
+ckpt       = "lambda0"       # model in src/paths.py: the student without the CRPS term
 t_values   = [0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99]
 n_ens      = 30      # members per t (seeds 0..n_ens-1)
 
-data_dir   = "/mnt/data/minhnn3/full_data/"
-target_dir = "/mnt/data/minhnn3/target"
-tmp_dir    = "/mnt/data/minhnn3/tmp_fidelity"
-model_dir  = os.path.join(os.path.dirname(__file__), '..', 'model_final')
+data_dir   = ERA5_DIR
+target_dir = TARGET_DIR
+tmp_dir    = TMP_DIR
 device     = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 plot_varnames = ["Temperature", "Zonal wind", "Merid. wind", "Dewpoint", "Precip."]
@@ -114,7 +114,7 @@ def crps_ssr(members, paths, time_chunk=250, pixel_chunk=512):
     return wavg((crps_acc / ntime).reshape(5, nlat, nlon)), wavg(ssr)
 
 student = FMPrecond((200, 200), 12, 5, label_dim=2).to(device)
-load_weights(student, f"{model_dir}/{ckpt}", device)
+load_weights(student, checkpoint(ckpt), device)
 os.makedirs(tmp_dir, exist_ok=True)
 
 crps_t, ssr_t = {}, {}

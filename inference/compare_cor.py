@@ -13,6 +13,9 @@ Output: printed table
 
 import multiprocessing as mp
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+from paths import SAMPLES, TRUTH_DIR, CACHE_DIR
 import numpy as np
 import pandas as pd
 import xarray as xr
@@ -20,16 +23,16 @@ import xarray as xr
 year_start = 2025
 year_end   = 2026
 n_workers  = 3       # ~5 GB each (one variable at a time)
-cache_dir  = "/mnt/data/minhnn3/eval_cache"
-truth_dir  = "/mnt/data/minhnn3/truth_data"
+cache_dir  = CACHE_DIR
+truth_dir  = TRUTH_DIR
 
 # label → (sample dir, members); 1 member → samples_{tag}.nc, else samples{r}_{tag}.nc
 models = {
-    "Bilinear": ("/mnt/data/minhnn3/linearinterpolation_sample_dir", 1),
-    "U-Net":    ("/mnt/data/minhnn3/unet_sample_dir", 1),
-    "EDM":      ("/mnt/data/minhnn3/diffusion_sample_dir", 30),
-    "FM":       ("/mnt/data/minhnn3/flowmatching_sample_dir", 30),
-    "CP-Flow":  ("/mnt/data/minhnn3/distill_crps_mcdrop_sample_dir", 30),
+    "Bilinear": (SAMPLES["bilinear"], 1),
+    "U-Net":    (SAMPLES["unet"], 1),
+    "EDM":      (SAMPLES["edm"], 30),
+    "FM":       (SAMPLES["fm"], 30),
+    "CP-Flow":  (SAMPLES["cpflow"], 30),
 }
 
 varnames      = ["t2m", "u10", "v10", "d2m", "tp"]

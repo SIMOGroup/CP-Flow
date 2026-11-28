@@ -1,5 +1,8 @@
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import cdsapi
+from paths import ERA5LAND_TMP
 
 client = cdsapi.Client()
 
@@ -19,7 +22,7 @@ variables = [
 days  = [f"{d:02d}" for d in range(1, 32)]
 hours = [f"{h:02d}:00" for h in range(24)]
 
-out_dir = "./era5land_tmp"
+out_dir = ERA5LAND_TMP
 os.makedirs(out_dir, exist_ok=True)
 
 for year in years:

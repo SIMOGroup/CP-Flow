@@ -9,20 +9,23 @@ De-accumulation rule:
   When diff < -1 µm (true daily reset at 01:00 UTC), use tp_cumul[t] directly.
   Tiny FP negatives (> -1 µm) in dry periods are clamped to 0, not treated as resets.
 
-Run from the data/ folder:
-    python combine_era5land.py
+Run from the repository root:
+    python data/combine_era5land.py
 
 Output: target/vn_target_{year}_de.nc (2016–2025)
 """
 
 import os
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import numpy as np
 import xarray as xr
+from paths import ERA5LAND_TMP, TARGET_DIR
 
 years   = [str(y) for y in range(2016, 2026)]   # 2016–2025
 months  = [f"{m:02d}" for m in range(1, 13)]
-tmp_dir = "./era5land_tmp"
-out_dir = "./target"
+tmp_dir = ERA5LAND_TMP
+out_dir = TARGET_DIR
 os.makedirs(out_dir, exist_ok=True)
 
 # 200×200 at 0.1° — lat descending, lon ascending

@@ -16,20 +16,20 @@ One-step probabilistic downscaling of hourly ERA5 (0.25°) to ERA5-Land (0.1°) 
 
 30-member ensembles for all 8760 hours of 2025 on one NVIDIA H100:
 
-| Model                 |   NFE | Test-year time | CRPS vs. CP-Flow               |
+| Model                 |   NFE | Test-year time | CP-Flow CRPS relative to it    |
 | --------------------- | ----: | -------------: | ------------------------------ |
-| EDM                   |    99 |        46.74 h | 15.5–52.1% higher              |
-| Flow-matching teacher |    49 |        22.83 h | 2.4–13.2% higher               |
+| EDM                   |    99 |        46.74 h | 12.8–52.3% lower               |
+| Flow-matching teacher |    49 |        22.83 h | 3.0–10.4% lower                |
 | **CP-Flow**           | **1** |   **31.6 min** | **lowest for all 5 variables** |
 
-CP-Flow's members also have the lowest or tied-lowest error in 38 of 42 seasonal distribution and extreme indices, with no constraint violations.
+Every CP-Flow member satisfies both constraints.
 
 ## Repository Structure
 
 ```
 CP-Flow/
-├── data/        # Download and preprocessing
-├── src/         # Dataset, network, training scripts
+├── data/        # Download, preprocessing and the study-area figure
+├── src/         # Dataset, network, training scripts, paths.py
 ├── inference/   # Predictions, paper tables and figures
 ├── isd/         # NOAA ISD station data
 └── environment.yml
@@ -40,67 +40,64 @@ CP-Flow/
 ```bash
 conda env create -f environment.yml
 conda activate CP-Flow
+export CPFLOW_DATA=/path/to/data   # where data, samples and caches go (default: data_store/)
 ```
 
-A [CDS API key](https://cds.climate.copernicus.eu/how-to-api) is needed to download ERA5 and ERA5-Land. Data paths are set at the top of each script.
+A [CDS API key](https://cds.climate.copernicus.eu/how-to-api) is needed to download ERA5 and ERA5-Land. All locations are set in [`src/paths.py`](src/paths.py), which reads `CPFLOW_DATA`. Trained models go to `model_checkpoint/`, figures to `plots/` and `figures/`. All commands below run from the repository root.
 
 ## Data
 
-**Download** (from `data/`):
+**Download:**
 
 ```bash
-cd data/
-python download_era5_train.py        # ERA5 dynamic fields, 2016–2025
-python download_era5_static.py       # ERA5 static fields
-python download_era5land_train.py    # ERA5-Land dynamic fields, 2016–2025
-python download_era5land_static.py   # ERA5-Land static fields (land_static.nc)
-cd ../isd/ && python download_isd.py # ISD stations (2025 subset already included)
+python data/download_era5_train.py        # ERA5, five variables, 2016–2025
+python data/download_era5land_train.py    # ERA5-Land, five variables, 2016–2025
+python data/download_era5land_static.py   # ERA5-Land land-sea mask and geopotential
+python isd/download_isd.py                # ISD stations (the 2025 subset is already included)
 ```
 
-**Preprocess** (from `data/`):
+**Preprocess:**
 
 ```bash
-cd ../data/
-python combine_era5land.py           # yearly ERA5-Land files with de-accumulated precipitation
-python convert_to_zarr.py            # NetCDF → Zarr
-python compute_normstats_land.py     # copy the printed statistics into src/Dataset.py
+python data/combine_era5land.py           # yearly ERA5-Land files with de-accumulated precipitation
+python data/convert_to_zarr.py            # NetCDF → Zarr
+python data/compute_normstats_land.py     # copy the printed statistics into src/Dataset.py
 ```
 
 ## Training
 
-Run from the repository root (checkpoints are saved to `model_final/`):
-
 ```bash
 python src/TrainUnet.py
 python src/TrainDiffusion.py
-python src/TrainFlowMatching.py
-python src/TrainDistill.py           # student without the CRPS term
-python src/TrainDistillCrps.py       # CP-Flow (set w_crps in main() for the ablation)
+python src/TrainFlowMatching.py                  # teacher
+python src/TrainStudent.py                       # student without the CRPS term
+python src/TrainStudentCrps.py                   # CP-Flow, λ_CRPS = 0.3
+python src/TrainStudentCrps.py --w_crps 0.03     # ablation (also 0.1)
 ```
 
-Rename the student outputs to `distill.pt` and `distill_crps{λ}.pt` (e.g., `distill_crps0.1.pt` for CP-Flow), the names the inference scripts load.
+The defaults are the settings of the paper; `--help` lists them (`--epochs`, `--patience`, `--batch_size`, `--accum`, `--lr`, `--out`). Each script saves its best checkpoint to `model_checkpoint/` under the name the inference scripts load, with a `.json` file of its settings and results next to it. The students start from the teacher, train for up to 20 epochs and stop after 3 epochs without improvement in the validation CRPS of their EMA weights. λ_CRPS = 0.3 was selected on the 2024 validation year. Logs, loss curves and resumable states go to `runs/`.
 
 ## Inference
 
-Run from `inference/`:
-
 ```bash
-cd inference/
-python save_truth.py            # ERA5-Land reference for 2025
-python run_all_predictions.py   # bilinear, U-Net, EDM, FM, student without the CRPS term
-python run_mcdropout.py         # CP-Flow and the λ_CRPS ablation students
+python inference/save_truth.py            # ERA5-Land reference for 2025
+python inference/run_all_predictions.py   # bilinear ERA5, U-Net, EDM, FM
+python inference/run_students.py          # CP-Flow and the λ_CRPS ablation students
 ```
 
 ## Reproduce the Paper
 
-| Script                              | Reproduces                              |
-| ----------------------------------- | --------------------------------------- |
-| `compare_grid_scores.py`            | CRPS, MAE and SSR (Tables I–II)         |
-| `compare_cor.py` · `compare_auc.py` | COR and AUC (Table I)                   |
-| `compare_seasonal_skill.py`         | Seasonal CRPSS and BSS (Section IV-A)   |
-| `compare_control_time.py`           | Control-time sweep (Section IV-B)       |
-| `compare_value_indices.py`          | VALUE indices of members (Section IV-C) |
-| `plot_bias_correlation.py`          | One-point correlation maps (Fig. 1)     |
-| `compare_stations.py`               | ISD station scores (Section IV-E)       |
-| `check_constraints.py`              | Constraint violations (Section II-D)    |
-| `plot_rank_histograms.py`           | Rank histograms                         |
+Run with `python inference/<script>.py`, except the study-area figure (`python data/plot_study_area.py`). Scores are cached, so a rerun only computes what is missing. Apart from the control-time sweep, the evaluation runs on CPU.
+
+| Script                              | Reproduces                                       |
+| ----------------------------------- | ------------------------------------------------ |
+| `compare_grid_scores.py`            | CRPS, MAE and SSR, including the λ_CRPS ablation |
+| `compare_cor.py` · `compare_auc.py` | COR and AUC                                      |
+| `compare_seasonal_skill.py`         | Seasonal CRPSS and BSS                           |
+| `compare_control_time.py`           | Control-time sweep (GPU)                         |
+| `compare_value_indices.py`          | VALUE indices of the members                     |
+| `compare_stations.py`               | ISD station scores                               |
+| `check_constraints.py`              | Constraint violations                            |
+| `plot_bias_correlation.py`          | One-point correlation maps                       |
+| `plot_ssr_rank.py`                  | Spread-skill and rank histograms                 |
+| `data/plot_study_area.py`           | Study-area figure                                |

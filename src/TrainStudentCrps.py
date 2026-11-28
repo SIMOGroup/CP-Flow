@@ -1,32 +1,15 @@
-"""Phase 2 (variant): one-step distillation with an added data term (fair CRPS).
+"""CP-Flow: the one-step student of TrainStudent.py plus a fair CRPS term on two of its
+own samples at t* (L = L_distil + 0.1 L_BC + 0.01 L_align + lambda_CRPS L_CRPS).
 
-Run from the repository root:
-    python src/TrainDistillCrps.py
+    python src/TrainStudentCrps.py                  # CP-Flow, lambda_CRPS = 0.3
+    python src/TrainStudentCrps.py --w_crps 0.03    # ablation (--help for the settings)
 
-Same three teacher-matching terms as TrainDistill.py, plus a proper scoring
-rule against the ERA5-Land residual so the student is no longer bounded by
-the teacher and is directly rewarded for ensemble spread:
-
-    L = L_distil + w_boundary * L_boundary + w_align * L_align + w_crps * L_crps
-
-    L_crps : two-member fair CRPS of the one-step student samples at t_star,
-             x^a = x0^a + (T-eps) v(x0^a, t_star),  x^b likewise with fresh noise,
-             CRPS_fair = 0.5 (|x^a - r| + |x^b - r|) - 0.5 |x^a - x^b|
-             computed in normalised residual space over land pixels.
-
-Checkpoint selection, LR schedule and early stopping use the same CRPS on the
-2024 validation year (EMA weights, fixed noise seed), not the teacher-matching
-loss.
-
-Outputs (model_final/):
-    distill2_best_{tag}.pt     EMA weights with the best validation CRPS  <- use this
-    distill2_{tag}.pt          EMA weights at the end of training
-    distill2_last_{tag}.pt     online weights, last epoch
-    distill2_ema_last_{tag}.pt EMA state, last epoch (for resuming)
+Output: model_checkpoint/distill_crps{lambda}.pt and .json; logs in runs/distill_crps{lambda}/
 """
 
 import copy
 import os
+import numpy as np
 from typing import Dict
 import matplotlib.pyplot as plt
 import torch
@@ -37,22 +20,16 @@ from tqdm import tqdm
 from Dataset import UpscaleDatasetMeo
 from ema import ExponentialMovingAverage
 from Network import FMPrecond
-from TrainDistill import DistillLoss, sample_model
-
-# one_step_sampler returns x0 + (T - eps) * v; use the same map during training
-ENDPOINT_SCALE = 1.0 - 1e-3
-VARNAMES = ["t2m", "u10", "v10", "d2m", "tp"]
-
-def fair_crps_2member(xa, xb, y):
-    """Pixel-wise fair CRPS of a two-member ensemble (Ferro 2014). Can be < 0."""
-    return 0.5 * ((xa - y).abs() + (xb - y).abs()) - 0.5 * (xa - xb).abs()
+from paths import ERA5_DIR, TARGET_DIR, MODEL_DIR, RUNS_DIR, CHECKPOINTS
+from TrainStudent import (DistillLoss, ENDPOINT_SCALE, VARNAMES, fair_crps_2member,
+                          validation_crps, _state, student_args, save_record)
 
 class DistillCRPSLoss(DistillLoss):
     """DistillLoss + fair-CRPS data term on one-step samples at t_star."""
 
     def __init__(self, teacher, sigma_p: float = 1.0,
                  w_distil: float = 1.0, w_boundary: float = 0.1,
-                 w_align: float = 0.015, w_crps: float = 0.1,
+                 w_align: float = 0.01, w_crps: float = 0.1,
                  t_star: float = 0.99):
         super().__init__(teacher, sigma_p=sigma_p, w_distil=w_distil,
                          w_boundary=w_boundary, w_align=w_align)
@@ -66,10 +43,10 @@ class DistillCRPSLoss(DistillLoss):
 
         x0     = self.sigma_p * torch.randn_like(x1)
         x0b    = self.sigma_p * torch.randn_like(x1)   # second member for the CRPS term
-        t      = torch.rand(B, device=device) * (1.0 - 1e-3) + 1e-3
-        s      = torch.clamp(t + 0.05, max=1.0)
+        t      = torch.rand(B, device=device) * (self.T_MAX - self.T_MIN) + self.T_MIN
+        s      = torch.clamp(t + self.T_STEP, max=self.T_MAX)
         t_step = s - t
-        t_min  = torch.full_like(t, 1e-3)
+        t_min  = torch.full_like(t, self.T_MIN)
         t_star = torch.full_like(t, self.t_star)
 
         losses = {}
@@ -82,7 +59,7 @@ class DistillCRPSLoss(DistillLoss):
                         class_labels=class_labels.repeat(5, 1))
         v_pred_t, v_pred_s, v_pred_tmin, v_a, v_b = v_all.chunk(5, dim=0)
 
-        # L_distil (identical to TrainDistill.py)
+        # L_distil (as in TrainStudent.py)
         xt          = x0 + t.view(-1, 1, 1, 1) * v_pred_t.detach()
         v_teacher_t = self._teacher_v(xt, t, s, t_step, condition_img, class_labels)
         delta_lambda = (t_step / s).view(-1, 1, 1, 1)
@@ -96,7 +73,7 @@ class DistillCRPSLoss(DistillLoss):
         losses["loss_boundary"] = self._masked_mean(
             (v_pred_tmin - v_teach_tmin).pow(2), land_mask)
 
-        # L_align
+        # L_align (as in TrainStudent.py)
         err_a = (v_pred_t - v_teacher_t).pow(2)
         if land_mask is not None:
             mask = land_mask.to(err_a.device).unsqueeze(0).unsqueeze(0)
@@ -104,7 +81,7 @@ class DistillCRPSLoss(DistillLoss):
             per = (err_a * mask).view(B, -1).sum(dim=1) / n_land_ch
         else:
             per = err_a.view(B, -1).mean(dim=1)
-        losses["loss_align"] = ((1.0 - t) * per).mean()
+        losses["loss_align"] = ((1.0 - t).pow(2) * per).mean()
 
         # L_crps: data term on the actual one-step samples used at inference
         xa = x0  + ENDPOINT_SCALE * v_a
@@ -163,72 +140,41 @@ def training_step(student, loss_fn, optimiser, data_loader, scaler, step,
 
     return {k: (v / max(n, 1)).item() for k, v in agg.items()}
 
-@torch.no_grad()
-def validation_crps(student, data_loader, sigma_p, t_star, device="cuda", seed=0):
-    """Land-masked two-member fair CRPS of one-step samples (normalised residuals).
+def parse_args():
+    p = student_args("One-step student with the fair CRPS term (CP-Flow)", None)
+    p.add_argument("--w_crps", type=float, default=0.3,
+                   help="lambda_CRPS: 0.3 for CP-Flow, 0.03 and 0.1 for the ablation")
+    args = p.parse_args()
+    args.out = args.out or f"distill_crps{args.w_crps:g}.pt"
+    return args
 
-    Uses a fixed noise seed so values are comparable across epochs.
-    Returns (channel-mean CRPS, per-channel CRPS list).
-    """
-    student.eval()
-    acc = torch.zeros(len(VARNAMES), device=device, dtype=torch.float64)
-    cnt = torch.zeros((), device=device, dtype=torch.float64)
-    rng_devices = [torch.cuda.current_device()] if device == "cuda" else []
-    with torch.random.fork_rng(devices=rng_devices):
-        torch.manual_seed(seed)
-        for batch in data_loader:
-            cond   = batch["inputs"].to(device, non_blocking=True)
-            y      = batch["targets"].to(device, non_blocking=True)
-            labels = torch.stack((batch["doy"].to(device),
-                                  batch["hour"].to(device)), dim=1)
-            land   = batch["land_mask"][0].to(device)
-            B      = y.shape[0]
-
-            x0 = sigma_p * torch.randn((2 * B,) + tuple(y.shape[1:]), device=device)
-            t  = torch.full((2 * B,), t_star, device=device)
-            with torch.amp.autocast(device_type="cuda"):
-                v = student(x0, t, condition_img=cond.repeat(2, 1, 1, 1),
-                            class_labels=labels.repeat(2, 1))
-            xa, xb = (x0 + ENDPOINT_SCALE * v).float().chunk(2, dim=0)
-            crps = fair_crps_2member(xa, xb, y)                 # (B, 5, H, W)
-            acc += crps[:, :, land].sum(dim=(0, 2)).double()
-            cnt += B * land.sum()
-    per_ch = (acc / cnt).cpu().tolist()
-    return sum(per_ch) / len(per_ch), per_ch
-
-def _state(model):
-    return (model.module.state_dict() if isinstance(model, torch.nn.DataParallel)
-            else model.state_dict())
-
-def main(w_crps=0.1, num_epochs=30):
-    """w_crps: weight of the CRPS term (0.03 and 0.3 for the ablation); num_epochs:
-    maximum epochs (early stopping may end sooner)."""
-    batch_size = 12          # 5B forward per step; lower to 8 if out of memory
-    learning_rate = 1e-5
-    accum = 2
+def main(args):
+    """Student with the fair CRPS term, selected by the validation CRPS of the EMA weights."""
+    w_crps = args.w_crps
+    num_epochs = args.epochs
+    early_stop_patience = args.patience
+    batch_size = args.batch_size        # 5B forward per step
+    learning_rate = args.lr
+    accum = args.accum
     ema_decay = 0.999
     t_star = 0.99            # inference control time; the CRPS term trains this exact map
-    sample_every = 5         # epochs between preview figures, 0 = off
 
-    # Loss weights. w_crps is the main argument: pick the value with the best
-    # *validation* CRPS (never the 2025 test year).
+    # loss weights of OFTSR, fixed (saved in the settings record); w_crps is chosen on
+    # the validation year, never the 2025 test year
     w_distil   = 1.0
     w_boundary = 0.1
-    w_align    = 0.015
+    w_align    = 0.01
     sigma_p    = 1.0
-    run_tag = f"sp{sigma_p}_w{w_distil}_{w_boundary}_{w_align}_crps{w_crps}"
-    results_dir = f"./results_distill2_crps{w_crps}"   # per-run, so sweeps don't overwrite
-    runs_dir    = f"./runs_distill2_crps{w_crps}"
-    print(f"Run tag: {run_tag}")
+    results_dir = os.path.join(RUNS_DIR, f"distill_crps{w_crps:g}")   # per run, so sweeps don't overwrite
+    runs_dir    = os.path.join(results_dir, "tensorboard")
+    ckpt_path   = os.path.join(MODEL_DIR, args.out)
+    print(f"lambda_CRPS = {w_crps:g} -> {ckpt_path}")
 
-    teacher_ckpt = "./model_final/flowmatching.pt"
-    # Student initialisation: the teacher (fresh distillation, comparable to
-    # TrainDistill.py) or an existing student, e.g. "./model_final/distill.pt",
-    # to fine-tune with the CRPS term in fewer epochs.
-    init_ckpt = teacher_ckpt
+    teacher_ckpt = os.path.join(MODEL_DIR, CHECKPOINTS["fm"])
+    init_ckpt = teacher_ckpt            # the student starts from the teacher
 
     os.makedirs(results_dir, exist_ok=True)
-    os.makedirs('./model_final', exist_ok=True)
+    os.makedirs(MODEL_DIR, exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     # fixed 200x200 inputs: let cuDNN pick the fastest kernels; TF32 for fp32 matmuls
@@ -246,8 +192,7 @@ def main(w_crps=0.1, num_epochs=30):
         print(f"Using {torch.cuda.device_count()} GPUs")
         student = torch.nn.DataParallel(student)
 
-    era5_dir   = "/mnt/data/minhnn3/full_data"
-    target_dir = "/mnt/data/minhnn3/target"
+    era5_dir, target_dir = ERA5_DIR, TARGET_DIR
     dataset_train = UpscaleDatasetMeo(era5_dir, target_dir, year_start=2016, year_end=2024,
                                       constant_variables=["lsm", "z"])
     dataset_val = UpscaleDatasetMeo(era5_dir, target_dir, year_start=2024, year_end=2025,
@@ -279,7 +224,6 @@ def main(w_crps=0.1, num_epochs=30):
           " ".join(f"{v}={c:.4f}" for v, c in zip(VARNAMES, init_per)))
 
     train_losses, val_crps_hist = [], []
-    early_stop_patience = 10
     min_delta = 1e-4
     best_val_crps = float('inf')
     patience_counter = 0
@@ -297,7 +241,7 @@ def main(w_crps=0.1, num_epochs=30):
         for k, v in stats.items():
             writer.add_scalar(f"epoch/{k}", v, step)
 
-        # validate (and preview) with the EMA weights, which are what we export
+        # validate with the EMA weights, which are what we export
         ema.store(student.parameters())
         ema.copy_to(student.parameters())
 
@@ -310,18 +254,11 @@ def main(w_crps=0.1, num_epochs=30):
         if val_crps < best_val_crps - min_delta:
             best_val_crps = val_crps
             patience_counter = 0
-            torch.save(_state(student), f"./model_final/distill2_best_{run_tag}.pt")
+            torch.save(_state(student), ckpt_path)
             improved = " *"
         else:
             patience_counter += 1
             improved = ""
-
-        if sample_every and step % sample_every == 0:
-            (fig, _), pred_err, _ = sample_model(student, dataloader_val, device,
-                                                 t_realism=t_star)
-            fig.savefig(f"{results_dir}/ep{step:04d}.png", dpi=150)
-            plt.close(fig)
-            writer.add_scalar("error/one_step_l1_ema", pred_err, step)
 
         ema.restore(student.parameters())
         scheduler.step(val_crps)
@@ -332,8 +269,8 @@ def main(w_crps=0.1, num_epochs=30):
               " ".join(f"{v}={c:.4f}" for v, c in zip(VARNAMES, val_per)) +
               f" | LR: {optimiser.param_groups[0]['lr']:.2e}")
 
-        torch.save(_state(student), f"./model_final/distill2_last_{run_tag}.pt")
-        torch.save(ema.state_dict(), f"./model_final/distill2_ema_last_{run_tag}.pt")
+        torch.save(_state(student), os.path.join(results_dir, "last.pt"))
+        torch.save(ema.state_dict(), os.path.join(results_dir, "ema_last.pt"))
 
         if patience_counter >= early_stop_patience:
             print(f"Early stopping triggered after {step+1} epochs.")
@@ -341,15 +278,16 @@ def main(w_crps=0.1, num_epochs=30):
 
     pbar.close()
 
-    # Export final EMA student
+    # final EMA weights, kept with the logs
     ema.store(student.parameters())
     ema.copy_to(student.parameters())
-    ckpt_path = f"./model_final/distill2_{run_tag}.pt"
-    torch.save(_state(student), ckpt_path)
+    torch.save(_state(student), os.path.join(results_dir, "ema_final.pt"))
     ema.restore(student.parameters())
-    print(f"Final EMA student saved to {ckpt_path}")
-    print(f"Best val CRPS {best_val_crps:.4f} (initial {init_crps:.4f}) → "
-          f"./model_final/distill2_best_{run_tag}.pt")
+    print(f"Best val CRPS {best_val_crps:.4f} (initial {init_crps:.4f}) -> {ckpt_path}")
+    save_record(args, best_val_crps=best_val_crps, initial_val_crps=init_crps,
+                epochs_run=len(val_crps_hist), best_epoch=int(np.argmin(val_crps_hist)) + 1,
+                w_distil=w_distil, w_boundary=w_boundary, w_align=w_align, sigma_p=sigma_p,
+                t_star=t_star, ema_decay=ema_decay)
 
     plt.figure(figsize=(10, 5))
     plt.plot(train_losses, label="Train total loss", linewidth=2)
@@ -364,4 +302,4 @@ def main(w_crps=0.1, num_epochs=30):
     print(f"TensorBoard logs are in {runs_dir}")
 
 if __name__ == "__main__":
-    main()
+    main(parse_args())
