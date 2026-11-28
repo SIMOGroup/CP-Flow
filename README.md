@@ -12,18 +12,6 @@ One-step probabilistic downscaling of hourly ERA5 (0.25°) to ERA5-Land (0.1°) 
 - **Student:** a one-step student distilled with the OFTSR trajectory scheme plus a **fair CRPS data term**, so it learns from the data and can surpass its teacher (1 NFE per member).
 - **Constraints:** every member satisfies `d2m ≤ t2m` and `tp ≥ 0` by construction.
 
-## Highlights
-
-30-member ensembles for all 8760 hours of 2025 on one NVIDIA H100:
-
-| Model                 |   NFE | Test-year time | CP-Flow CRPS relative to it    |
-| --------------------- | ----: | -------------: | ------------------------------ |
-| EDM                   |    99 |        46.74 h | 12.8–52.3% lower               |
-| Flow-matching teacher |    49 |        22.83 h | 3.0–10.4% lower                |
-| **CP-Flow**           | **1** |   **31.6 min** | **lowest for all 5 variables** |
-
-Every CP-Flow member satisfies both constraints.
-
 ## Repository Structure
 
 ```
@@ -44,6 +32,27 @@ export CPFLOW_DATA=/path/to/data   # where data, samples and caches go (default:
 ```
 
 A [CDS API key](https://cds.climate.copernicus.eu/how-to-api) is needed to download ERA5 and ERA5-Land. All locations are set in [`src/paths.py`](src/paths.py), which reads `CPFLOW_DATA`. Trained models go to `model_checkpoint/`, figures to `plots/` and `figures/`. All commands below run from the repository root.
+
+## Trained models
+
+The trained checkpoints are attached to the [v1.0.0 release](https://github.com/SIMOGroup/CP-Flow/releases/tag/v1.0.0). Download them into `model_checkpoint/` to run inference without training:
+
+```bash
+mkdir -p model_checkpoint && cd model_checkpoint
+for f in student_crps0.3 student_crps0.1 student_crps0.03 student flowmatching diffusion unet; do
+    wget https://github.com/SIMOGroup/CP-Flow/releases/download/v1.0.0/$f.pt
+done
+```
+
+| File                  | Model                                        |
+| --------------------- | -------------------------------------------- |
+| `student_crps0.3.pt`  | **CP-Flow** (one-step student, λ_CRPS = 0.3) |
+| `student_crps0.1.pt`  | Student, λ_CRPS = 0.1 (ablation)             |
+| `student_crps0.03.pt` | Student, λ_CRPS = 0.03 (ablation)            |
+| `student.pt`          | Student without the CRPS term (ablation)     |
+| `flowmatching.pt`     | Flow-matching teacher (49 NFE)               |
+| `diffusion.pt`        | EDM baseline (99 NFE)                        |
+| `unet.pt`             | Deterministic U-Net baseline                 |
 
 ## Data
 
