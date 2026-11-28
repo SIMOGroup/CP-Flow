@@ -27,10 +27,10 @@ CHECKPOINTS = {
     "unet":       "unet.pt",
     "edm":        "diffusion.pt",
     "fm":         "flowmatching.pt",
-    "lambda0":    "distill_new.pt",          # student without the CRPS term
-    "lambda0.03": "distill_crps0.03.pt",
-    "lambda0.1":  "distill_crps0.1.pt",
-    "cpflow":     "distill_crps0.3.pt",      # CP-Flow, lambda_CRPS = 0.3
+    "lambda0":    "student.pt",              # student without the CRPS term
+    "lambda0.03": "student_crps0.03.pt",
+    "lambda0.1":  "student_crps0.1.pt",
+    "cpflow":     "student_crps0.3.pt",      # CP-Flow, lambda_CRPS = 0.3
 }
 
 # test-year samples of every model, one file per member

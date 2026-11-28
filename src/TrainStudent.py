@@ -2,7 +2,7 @@
 
     python src/TrainStudent.py    (--help for the settings)
 
-Output: model_checkpoint/distill_new.pt and .json; logs in runs/distill/
+Output: model_checkpoint/student.pt and .json; logs in runs/student/
 """
 
 import argparse
@@ -251,7 +251,7 @@ def main(args):
     sigma_p    = 1.0
 
     teacher_ckpt = os.path.join(MODEL_DIR, CHECKPOINTS["fm"])
-    run_dir   = os.path.join(RUNS_DIR, "distill")
+    run_dir   = os.path.join(RUNS_DIR, "student")
     ckpt_path = os.path.join(MODEL_DIR, args.out)
     os.makedirs(run_dir, exist_ok=True)
     os.makedirs(MODEL_DIR, exist_ok=True)

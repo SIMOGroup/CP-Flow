@@ -4,7 +4,7 @@ own samples at t* (L = L_distil + 0.1 L_BC + 0.01 L_align + lambda_CRPS L_CRPS).
     python src/TrainStudentCrps.py                  # CP-Flow, lambda_CRPS = 0.3
     python src/TrainStudentCrps.py --w_crps 0.03    # ablation (--help for the settings)
 
-Output: model_checkpoint/distill_crps{lambda}.pt and .json; logs in runs/distill_crps{lambda}/
+Output: model_checkpoint/student_crps{lambda}.pt and .json; logs in runs/student_crps{lambda}/
 """
 
 import copy
@@ -145,7 +145,7 @@ def parse_args():
     p.add_argument("--w_crps", type=float, default=0.3,
                    help="lambda_CRPS: 0.3 for CP-Flow, 0.03 and 0.1 for the ablation")
     args = p.parse_args()
-    args.out = args.out or f"distill_crps{args.w_crps:g}.pt"
+    args.out = args.out or f"student_crps{args.w_crps:g}.pt"
     return args
 
 def main(args):
@@ -165,7 +165,7 @@ def main(args):
     w_boundary = 0.1
     w_align    = 0.01
     sigma_p    = 1.0
-    results_dir = os.path.join(RUNS_DIR, f"distill_crps{w_crps:g}")   # per run, so sweeps don't overwrite
+    results_dir = os.path.join(RUNS_DIR, f"student_crps{w_crps:g}")   # per run, so sweeps don't overwrite
     runs_dir    = os.path.join(results_dir, "tensorboard")
     ckpt_path   = os.path.join(MODEL_DIR, args.out)
     print(f"lambda_CRPS = {w_crps:g} -> {ckpt_path}")
